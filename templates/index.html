@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width,initial-scale=1" />
+	<script src="https://cdn.tailwindcss.com"></script>
+	<title>Number Guessing Game</title>
+</head>
+<body class="bg-slate-50 min-h-screen flex items-center justify-center">
+	<div class="w-full max-w-2xl p-6 bg-white rounded shadow">
+		<h1 class="text-2xl font-bold mb-4">Number Guessing Game</h1>
+
+		<div id="game" class="space-y-4">
+			<div class="flex gap-2">
+				<input id="guessInput" type="number" placeholder="Enter your guess" class="flex-1 px-3 py-2 border rounded" />
+				<button id="guessBtn" class="px-4 py-2 bg-blue-600 text-white rounded">Guess</button>
+				<button id="newBtn" class="px-4 py-2 bg-gray-300 rounded">New</button>
+			</div>
+
+			<div>
+				<p id="message" class="text-lg"></p>
+				<p id="attempts" class="text-sm text-gray-600"></p>
+			</div>
+
+			<div id="saveSection" class="hidden mt-3">
+				<input id="nameInput" type="text" placeholder="Your name" class="px-3 py-2 border rounded mr-2" />
+				<button id="saveBtn" class="px-4 py-2 bg-green-600 text-white rounded">Save Score</button>
+			</div>
+		</div>
+
+		<hr class="my-6" />
+
+		<div>
+			<h2 class="text-xl font-semibold mb-2">Leaderboard</h2>
+			<div id="leaderboard" class="overflow-x-auto">
+				<table class="min-w-full text-left">
+					<thead>
+						<tr>
+							<th class="px-2 py-1">#</th>
+							<th class="px-2 py-1">Name</th>
+							<th class="px-2 py-1">Attempts</th>
+							<th class="px-2 py-1">When</th>
+						</tr>
+					</thead>
+					<tbody id="lbBody"></tbody>
+				</table>
+			</div>
+		</div>
+	</div>
+
+	<script>
+	const guessInput = document.getElementById('guessInput');
+	const guessBtn = document.getElementById('guessBtn');
+	const messageEl = document.getElementById('message');
+	const attemptsEl = document.getElementById('attempts');
+	const saveSection = document.getElementById('saveSection');
+	const nameInput = document.getElementById('nameInput');
+	const saveBtn = document.getElementById('saveBtn');
+	const newBtn = document.getElementById('newBtn');
+	const lbBody = document.getElementById('lbBody');
+
+	let attempts = 0;
+	let gameOver = false;
+
+	async function fetchLeaderboard(){
+		try{
+			const res = await fetch('/api/leaderboard');
+			if(!res.ok) throw new Error('Failed to load leaderboard');
+			const data = await res.json();
+			renderLeaderboard(data);
+		}catch(e){
+			console.error(e);
+		}
+	}
+
+	function renderLeaderboard(rows){
+		lbBody.innerHTML = '';
+		rows.forEach((r, i) => {
+			const tr = document.createElement('tr');
+			tr.innerHTML = `<td class="px-2 py-1 border-t">${i+1}</td>
+			<td class="px-2 py-1 border-t">${escapeHtml(r.name)}</td>
+			<td class="px-2 py-1 border-t">${r.attempts}</td>
+			<td class="px-2 py-1 border-t">${new Date(r.created_at).toLocaleString()}</td>`;
+			lbBody.appendChild(tr);
+		});
+	}
+
+	function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+	async function makeGuess(){
+		if(gameOver) return;
+		const value = guessInput.value;
+		if(value === '') return;
+		try{
+			const res = await fetch('/api/guess', {
+				method: 'POST',
+				headers: {'Content-Type':'application/json'},
+				body: JSON.stringify({guess: Number(value)})
+			});
+			if(!res.ok) throw new Error('Request failed');
+			const data = await res.json();
+			attempts = data.attempts ?? (attempts+1);
+			attemptsEl.textContent = `Attempts: ${attempts}`;
+			if(data.result === 'low'){
+				messageEl.textContent = 'Too low — try again.';
+			} else if(data.result === 'high'){
+				messageEl.textContent = 'Too high — try again.';
+			} else if(data.result === 'correct'){
+				messageEl.textContent = `Correct! The number was ${data.secret ?? value}.`;
+				gameOver = true;
+				saveSection.classList.remove('hidden');
+			} else {
+				messageEl.textContent = data.message || JSON.stringify(data);
+			}
+		}catch(e){
+			messageEl.textContent = 'Error: ' + e.message;
+		}
+	}
+
+	async function saveScore(){
+		const name = nameInput.value.trim();
+		if(!name) { alert('Enter your name'); return; }
+		try{
+			const res = await fetch('/api/save_score', {
+				method: 'POST',
+				headers: {'Content-Type':'application/json'},
+				body: JSON.stringify({name, attempts})
+			});
+			if(!res.ok) throw new Error('Save failed');
+			await fetchLeaderboard();
+			saveSection.classList.add('hidden');
+		}catch(e){
+			alert('Failed to save: ' + e.message);
+		}
+	}
+
+	async function newGame(){
+		try{
+			const res = await fetch('/api/new_game', { method: 'POST' });
+			if(!res.ok) throw new Error('New game failed');
+			attempts = 0;
+			gameOver = false;
+			guessInput.value = '';
+			nameInput.value = '';
+			saveSection.classList.add('hidden');
+			messageEl.textContent = 'New game started. Make a guess!';
+			attemptsEl.textContent = '';
+		}catch(e){
+			messageEl.textContent = 'Error starting new game: ' + e.message;
+		}
+	}
+
+	guessBtn.addEventListener('click', makeGuess);
+	guessInput.addEventListener('keydown', e => { if(e.key === 'Enter') makeGuess(); });
+	saveBtn.addEventListener('click', saveScore);
+	newBtn.addEventListener('click', newGame);
+
+	fetchLeaderboard();
+	</script>
+</body>
+</html>
